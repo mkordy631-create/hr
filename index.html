@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Enterprise HR Intelligence</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f3;--card:#fff;--ink:#14262b;--mute:#5a6d73;--line:#d3dee0;--brand:#0b4f5c;--on:#fff;--hot:#e0a100;--bad:#b3362c}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1b1f;--card:#172a30;--ink:#e6eff1;--mute:#9bb0b6;--line:#2b434a;--brand:#106676;--bad:#ff8a7e}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 "IBM Plex Sans Arabic",Tahoma,sans-serif;background:var(--bg);color:var(--ink);display:flex;min-height:100vh}
+nav{width:220px;flex:none;background:var(--brand);color:var(--on);padding:16px}
+nav b{display:block;margin-bottom:12px}
+nav button{display:block;width:100%;text-align:start;background:none;border:0;color:var(--on);padding:7px 10px}
+nav button.on{border-inline-start:4px solid var(--hot);font-weight:600}
+main{flex:1;padding:24px;min-width:0}
+h1{margin:0 0 16px;font-size:24px}
+button,input,select{font:inherit;cursor:pointer}
+button,.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:5px 12px;border-radius:6px}
+input,select{width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+form{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;align-items:end;margin-bottom:16px}
+label{font-size:13px;color:var(--mute)}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{text-align:start;padding:8px 12px;border-bottom:1px solid var(--line)}
+.stats{display:flex;flex-wrap:wrap;gap:28px;padding:16px 0;border-block:2px solid var(--brand);margin-bottom:16px}
+.stats strong{display:block;font-size:28px}
+.bad{color:var(--bad)}.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+@media(max-width:700px){body{display:block}nav{width:auto;display:flex;overflow-x:auto;gap:4px}nav b{display:none}nav button{white-space:nowrap}main{padding:14px}}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="main"></main>
+<script>
+const KEY='hrip.v1';
+let db={departments:[],employees:[],candidates:[],leaves:[],attendance:[],performance:[],training:[],audit:[],settings:{insurance:0,tax:0,overtime:1.35}};
+try{Object.assign(db,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+let lang='ar',page='dashboard',editing=null,month=new Date().toISOString().slice(0,7);
+const t=(a,e)=>lang==='ar'?a:e;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const num=v=>+v||0, money=v=>v.toFixed(2);
+function save(action){if(action){db.audit.unshift({at:new Date().toLocaleString(),action});db.audit.length=Math.min(db.audit.length,300)}
+try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert(t('تعذر الحفظ، صدّر نسخة احتياطية','Save failed, export a backup'))}}
+
+// field: [key, Arabic, English, type, options]
+const M={
+departments:['الهيكل التنظيمي','Organization',[['name','الإدارة','Department'],['branch','الفرع','Branch'],['manager','المدير','Manager']]],
+employees:['شؤون العاملين','Employees',[['name','الاسم','Name'],['code','الكود','Code'],['dept','الإدارة','Department','ref','departments'],['title','الوظيفة','Job title'],['hired','تاريخ التعيين','Hire date','date'],['basic','الأساسي','Basic salary','number'],['allow','البدلات','Allowances','number'],['status','الحالة','Status','list',{active:['على رأس العمل','Active'],left:['منتهي الخدمة','Left']}]]],
+candidates:['التوظيف','Recruitment',[['name','المرشح','Candidate'],['job','الوظيفة','Job'],['need','المهارات المطلوبة (بفواصل)','Required skills (comma)'],['has','مهارات المرشح','Candidate skills'],['stage','المرحلة','Stage','list',{new:['جديد','New'],interview:['مقابلة','Interview'],offer:['عرض عمل','Offer'],hired:['تم التعيين','Hired'],rejected:['مرفوض','Rejected']}]]],
+leaves:['الإجازات','Leave',[['emp','الموظف','Employee','ref','employees'],['type','النوع','Type','list',{annual:['سنوية','Annual'],casual:['عارضة','Casual'],sick:['مرضية','Sick']}],['from','من','From','date'],['to','إلى','To','date']]],
+attendance:['الحضور','Attendance',[['emp','الموظف','Employee','ref','employees'],['date','التاريخ','Date','date'],['absent','أيام الغياب','Absent days','number'],['ot','ساعات إضافية','Overtime hours','number']]],
+performance:['الأداء','Performance',[['emp','الموظف','Employee','ref','employees'],['kpi','المؤشر','KPI'],['weight','الوزن %','Weight %','number'],['target','المستهدف','Target','number'],['actual','المتحقق','Actual','number']]],
+training:['التدريب','Training',[['emp','الموظف','Employee','ref','employees'],['course','البرنامج','Course'],['date','التاريخ','Date','date'],['status','الحالة','Status','list',{planned:['مخطط','Planned'],done:['مكتمل','Completed']}]]]
+};
+const PAGES={dashboard:['لوحة التحكم','Dashboard'],...M,payroll:['المرتبات','Payroll'],settings:['الإعدادات والسجل','Settings & audit']};
+const find=(c,id)=>db[c].find(x=>x.id===id);
+function show(f,v){if(f[3]==='ref')return find(f[4],v)?.name??'—';if(f[3]==='list')return f[4][v]?t(...f[4][v]):v;return v}
+const table=(head,rows)=>`<div class="wrap"><table><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${rows.join('')||`<tr><td colspan="${head.length}">${t('لا توجد بيانات بعد. أضف أول سجل.','No data yet. Add the first record.')}</td></tr>`}</table></div>`;
+const tr=cells=>`<tr>${cells.join('')}</tr>`, td=v=>`<td>${esc(v)}</td>`;
+const match=c=>{const split=s=>String(s).toLowerCase().split(/[,،]/).map(x=>x.trim()).filter(Boolean),need=split(c.need),has=split(c.has);return need.length?Math.round(need.filter(n=>has.includes(n)).length/need.length*100):0};
+
+function crud(k){const F=M[k][2],cur=editing&&find(k,editing)||{};
+const input=f=>{const[key,,,type,o]=f,v=cur[key]??'';
+if(type==='ref'||type==='list'){const opts=type==='ref'?db[o].map(x=>[x.id,x.name]):Object.keys(o).map(x=>[x,t(...o[x])]);return `<select name="${key}" required>${opts.map(([a,b])=>`<option value="${esc(a)}"${a===v?' selected':''}>${esc(b)}</option>`).join('')}</select>`}
+return `<input name="${key}" type="${type||'text'}" value="${esc(v)}" ${type==='number'?'min="0" step="any"':''} required>`};
+const extra=k==='candidates'?[t('المطابقة','Match')]:k==='performance'?[t('الدرجة الموزونة','Weighted score')]:k==='leaves'?[t('القرار','Decision')]:[];
+return `<form id="f">${F.map(f=>`<label>${t(f[1],f[2])}${input(f)}</label>`).join('')}<button>${editing?t('حفظ التعديل','Save changes'):t('إضافة','Add')}</button></form>`+
+table([...F.map(f=>t(f[1],f[2])),...extra,''],db[k].map(r=>{let x='';
+if(k==='candidates')x=td(match(r)+'%');
+if(k==='performance')x=td(money(num(r.target)?Math.min(num(r.actual)/num(r.target),1.2)*num(r.weight):0));
+if(k==='leaves')x=r.decision?td(r.decision==='yes'?t('معتمدة','Approved'):t('مرفوضة','Rejected')):`<td><button data-ok="${r.id}">${t('اعتماد','Approve')}</button> <button data-no="${r.id}">${t('رفض','Reject')}</button></td>`;
+return tr([...F.map(f=>td(show(f,r[f[0]]))),x,`<td><button data-edit="${r.id}">${t('تعديل','Edit')}</button> <button data-del="${r.id}">${t('حذف','Delete')}</button></td>`])}))}
+
+function payroll(){const s=db.settings;return db.employees.filter(e=>e.status==='active'&&(!e.hired||e.hired.slice(0,7)<=month)).map(e=>{
+const a=db.attendance.filter(x=>x.emp===e.id&&x.date.startsWith(month)),sum=k=>a.reduce((n,x)=>n+num(x[k]),0);
+const basic=num(e.basic),gross=basic+num(e.allow),ot=basic/240*sum('ot')*num(s.overtime),abs=basic/30*sum('absent'),ins=basic*num(s.insurance)/100,tax=Math.max(0,gross+ot-abs-ins)*num(s.tax)/100,net=gross+ot-abs-ins-tax;
+return{e,gross,ot,abs,ins,tax,net}})}
+
+function insights(){const out=[],E=db.employees,act=E.filter(e=>e.status==='active');
+E.forEach(e=>{if(E.some(x=>x!==e&&x.code===e.code))out.push(t('كود موظف مكرر: ','Duplicate employee code: ')+e.code+' ('+e.name+')')});
+act.forEach(e=>{const peers=act.filter(x=>x.dept===e.dept&&x!==e),avg=peers.reduce((n,x)=>n+num(x.basic),0)/peers.length;if(peers.length>1&&num(e.basic)>2*avg)out.push(t('راتب غير معتاد داخل الإدارة: ','Unusual salary within department: ')+e.name)});
+payroll().filter(p=>p.net<=0).forEach(p=>out.push(t('صافي أجر صفر أو سالب: ','Zero or negative net pay: ')+p.e.name));
+const w={};db.performance.forEach(p=>w[p.emp]=(w[p.emp]||0)+num(p.weight));
+Object.entries(w).filter(([,v])=>v!==100).forEach(([id,v])=>out.push(t('أوزان الأداء لا تساوي 100%: ','KPI weights do not total 100%: ')+(find('employees',id)?.name)+' ('+v+'%)'));
+return out}
+
+function render(){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';
+nav.innerHTML='<b>HR Intelligence</b>'+Object.entries(PAGES).map(([k,v])=>`<button data-page="${k}" class="${k===page?'on':''}">${t(v[0],v[1])}</button>`).join('')+`<button data-lang>${t('English','العربية')}</button>`;
+let h=`<h1>${t(PAGES[page][0],PAGES[page][1])}</h1>`;
+if(page==='dashboard'){const E=db.employees,act=E.filter(e=>e.status==='active').length,left=E.length-act;
+h+=`<div class="stats">${[[t('الموظفون','Headcount'),act],[t('نسبة المنتهية خدمتهم','Share who left'),(E.length?(left/E.length*100).toFixed(1):0)+'%'],[t('صافي مرتبات الشهر','Monthly net payroll'),money(payroll().reduce((n,p)=>n+p.net,0))],[t('إجازات تنتظر القرار','Pending leave'),db.leaves.filter(l=>!l.decision).length],[t('مرشحون نشطون','Open candidates'),db.candidates.filter(c=>!['hired','rejected'].includes(c.stage)).length]].map(([a,b])=>`<div><strong>${b}</strong>${a}</div>`).join('')}</div>`;
+h+=table([t('تنبيهات المراجعة الآلية','Automated review alerts')],insights().map(x=>tr([`<td class="bad">${esc(x)}</td>`])));
+if(!E.length&&!db.departments.length)h+=`<p><button data-sample>${t('تحميل بيانات تجريبية','Load sample data')}</button></p>`}
+else if(page==='payroll'){h+=`<div class="tools"><label>${t('الشهر','Month')}<input type="month" id="month" value="${month}"></label><button data-csv>${t('تصدير CSV','Export CSV')}</button></div>`+
+table([t('الموظف','Employee'),t('الإجمالي','Gross'),t('الإضافي','Overtime'),t('خصم الغياب','Absence'),t('التأمينات','Insurance'),t('الضريبة','Tax'),t('الصافي','Net')],payroll().map(p=>tr([td(p.e.name),...['gross','ot','abs','ins','tax','net'].map(k=>td(money(p[k])))])))}
+else if(page==='settings'){h+=`<form id="s">${[['insurance',t('نسبة التأمينات من الأساسي %','Insurance % of basic')],['tax',t('نسبة ضريبة موحدة %','Flat tax %')],['overtime',t('معامل الساعة الإضافية','Overtime multiplier')]].map(([k,l])=>`<label>${l}<input name="${k}" type="number" min="0" step="any" value="${esc(db.settings[k])}" required></label>`).join('')}<button>${t('حفظ','Save')}</button></form><div class="tools"><button data-backup>${t('تصدير نسخة احتياطية','Export backup')}</button><label class="btn">${t('استيراد نسخة','Import backup')} <input type="file" id="imp" accept=".json"></label></div>`+table([t('الوقت','Time'),t('العملية','Action')],db.audit.map(a=>tr([td(a.at),td(a.action)])))}
+else h+=crud(page);
+main.innerHTML=h}
+
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
+function sample(){db.departments.push({id:'d1',name:'الموارد البشرية',branch:'القاهرة',manager:'منى عادل'});
+db.employees.push({id:'e1',name:'أحمد سمير',code:'E001',dept:'d1',title:'أخصائي توظيف',hired:'2025-03-01',basic:9000,allow:1500,status:'active'});
+db.candidates.push({id:'c1',name:'سارة محمود',job:'أخصائي مرتبات',need:'Excel, Payroll, Labor law',has:'Excel, Payroll',stage:'interview'});save('Sample data loaded')}
+
+document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.closest('form'))return;const d=b.dataset;
+if(d.page){page=d.page;editing=null}
+else if('lang'in d)lang=lang==='ar'?'en':'ar';
+else if(d.edit)editing=d.edit;
+else if(d.del){if(!d.sure){b.dataset.sure=1;b.textContent=t('تأكيد الحذف','Confirm delete');return}
+if(Object.entries(M).some(([k,m])=>m[2].some(f=>f[4]===page&&db[k].some(r=>r[f[0]]===d.del))))return alert(t('لا يمكن الحذف: توجد سجلات مرتبطة','Cannot delete: linked records exist'));
+db[page]=db[page].filter(x=>x.id!==d.del);editing=null;save('Delete '+page)}
+else if(d.ok||d.no){find('leaves',d.ok||d.no).decision=d.ok?'yes':'no';save(d.ok?'Leave approved':'Leave rejected')}
+else if('sample'in d)sample();
+else if('backup'in d)return download('hr-backup.json',JSON.stringify(db),'application/json');
+else if('csv'in d){const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+return download('payroll-'+month+'.csv','\ufeff'+[['Code','Name','Net'],...payroll().map(p=>[p.e.code,p.e.name,money(p.net)])].map(r=>r.map(q).join(',')).join('\n'),'text/csv')}
+render()});
+document.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.target,data=Object.fromEntries(new FormData(f));
+if(f.id==='s'){Object.assign(db.settings,data);save('Settings updated')}
+else{if(data.from&&data.to<data.from)return alert(t('تاريخ النهاية قبل البداية','End date is before start date'));
+if(editing){const r=find(page,editing);Object.assign(r,data);delete r.decision}else db[page].push({id:uid(),...data});
+save((editing?'Edit ':'Add ')+page);editing=null}
+render()});
+document.addEventListener('change',ev=>{const el=ev.target;
+if(el.id==='month'&&el.value){month=el.value;render()}
+if(el.id==='imp'&&el.files[0])el.files[0].text().then(s=>{const x=JSON.parse(s);if(!['departments','employees','candidates','leaves','attendance','performance','training','audit'].every(k=>Array.isArray(x[k]))||!x.settings)throw 0;db=x;save('Backup imported');render()}).catch(()=>alert(t('ملف غير صالح','Invalid file')))});
+render();
+</script>
+</body>
+</html>
